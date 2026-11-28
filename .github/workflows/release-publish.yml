@@ -1,53 +1,43 @@
-# release-please: conventional commits on main -> release PR -> tag + GitHub Release.
-# The binary and Docker publish steps run in the SAME workflow so a
-# GITHUB_TOKEN-created tag can trigger them (a separate tag-triggered workflow
-# would be blocked by the Actions recursion guard).
-# Matches the release-please-setup skill's `release-please-binary.yml` template.
+# Build and publish release artifacts when a GitHub release is published.
+# This workflow does NOT create releases.
+#
+# One release creator for the fleet: krolik's release-please-local.timer
+# (~/bin/release-please-local.sh, krolik-host-bin) runs `release-please
+# release-pr` + `github-release` for ox-whisper as the krolik-release-bot GitHub
+# App. This workflow used to run a second release-please job; whichever creator
+# won the race, the other saw the release present and reported
+# release_created=false, which skips every job gated on it (the dozor#338
+# failure). Artifacts now key off the release itself.
+#
+# `release: published` fires for releases made with an App token; only events
+# made with the default GITHUB_TOKEN do not start workflows. The timer never
+# uses that token. Drafts and prereleases are skipped.
 
 name: Release
 
 on:
-  push:
-    branches: [main]
-  workflow_dispatch: {}
+  release:
+    types: [published]
 
-# Default: least privilege. Grant only what each job needs.
+# Least privilege: grant only what each job needs.
 permissions: {}
 
-jobs:
-  release-please:
-    name: Release PR / tag
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-      version: ${{ steps.release.outputs.version }}
-      major: ${{ steps.release.outputs.major }}
-      minor: ${{ steps.release.outputs.minor }}
-      patch: ${{ steps.release.outputs.patch }}
-    steps:
-      - name: Run release-please
-        uses: googleapis/release-please-action@v5.0.0
-        id: release
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
+# A re-published release must not build the same tag twice at once.
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
 
+jobs:
   build-and-release:
     name: Build and release binary
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    if: ${{ !github.event.release.draft && !github.event.release.prerelease }}
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
+          ref: ${{ github.sha }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -73,15 +63,15 @@ jobs:
           cd dist && tar czf ../ox-whisper-linux-aarch64.tar.gz ox-whisper/
 
       - name: Upload to release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.release-please.outputs.tag_name }}
-          files: ox-whisper-linux-aarch64.tar.gz
+        # --clobber: re-publishing a release replaces the asset instead of failing.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" ox-whisper-linux-aarch64.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
 
   docker-release:
     name: Build and push Docker image
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    if: ${{ !github.event.release.draft && !github.event.release.prerelease }}
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
@@ -89,7 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
+          ref: ${{ github.sha }}
 
       - uses: docker/setup-buildx-action@v3
 
@@ -103,13 +93,13 @@ jobs:
         id: meta
         with:
           images: ghcr.io/anatolykoptev/ox-whisper
-          # This job runs on the push to main that creates the release, not on a
-          # tag event, so the version must come from release-please's output:
+          # This job runs on a release event, not a tag push, so the version
+          # must come from the release payload:
           # without `value`, the semver/ref tags never matched and only
           # `latest` was ever published.
           tags: |
-            type=semver,pattern={{version}},value=${{ needs.release-please.outputs.tag_name }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ needs.release-please.outputs.tag_name }}
+            type=semver,pattern={{version}},value=${{ github.event.release.tag_name }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ github.event.release.tag_name }}
             type=raw,value=latest
 
       - uses: docker/build-push-action@v6

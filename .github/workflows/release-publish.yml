@@ -28,16 +28,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Only the repo's latest stable release may move shared image aliases
+  # (`latest`, `<major>.<minor>`): overlapping releases would otherwise roll them
+  # backward. The version tag and the release asset are published regardless.
+  gate:
+    if: ${{ !github.event.release.draft && !github.event.release.prerelease }}
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    outputs:
+      is_latest: ${{ steps.latest.outputs.is_latest }}
+    steps:
+      - id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
+          [ "$latest" = "$TAG" ] && v=true || v=false
+          echo "is_latest=$v" >> "$GITHUB_OUTPUT"
+          echo "$TAG latest=$v (latest stable is $latest)"
+
   build-and-release:
     name: Build and release binary
-    if: ${{ !github.event.release.draft && !github.event.release.prerelease }}
+    needs: gate
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.sha }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -63,14 +86,15 @@ jobs:
           cd dist && tar czf ../ox-whisper-linux-aarch64.tar.gz ox-whisper/
 
       - name: Upload to release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.event.release.tag_name }}
-          files: ox-whisper-linux-aarch64.tar.gz
+        # --clobber: re-publishing a release replaces the asset instead of failing.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" ox-whisper-linux-aarch64.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
 
   docker-release:
     name: Build and push Docker image
-    if: ${{ !github.event.release.draft && !github.event.release.prerelease }}
+    needs: gate
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
@@ -78,7 +102,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.sha }}
 
       - uses: docker/setup-buildx-action@v3
 
@@ -98,8 +122,8 @@ jobs:
           # `latest` was ever published.
           tags: |
             type=semver,pattern={{version}},value=${{ github.event.release.tag_name }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ github.event.release.tag_name }}
-            type=raw,value=latest
+            type=semver,pattern={{major}}.{{minor}},value=${{ github.event.release.tag_name }},enable=${{ needs.gate.outputs.is_latest == 'true' }}
+            type=raw,value=latest,enable=${{ needs.gate.outputs.is_latest == 'true' }}
 
       - uses: docker/build-push-action@v6
         with:

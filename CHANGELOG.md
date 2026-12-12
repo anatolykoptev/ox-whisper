@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.3](https://github.com/anatolykoptev/ox-whisper/compare/v0.9.2...v0.9.3) (2026-12-12)
+
+
+### Fixed
+
+* **release:** build artifacts on release published; krolik timer is the only creator ([#80](https://github.com/anatolykoptev/ox-whisper/issues/80)) ([a79c8d1](https://github.com/anatolykoptev/ox-whisper/commit/a79c8d149f6ddf9953cb2c3f734ef84365eed5b8))
+
+
+### Documentation
+
+* bring repository documents up to the repo-standards set ([#73](https://github.com/anatolykoptev/ox-whisper/issues/73)) ([d0c5dac](https://github.com/anatolykoptev/ox-whisper/commit/d0c5dac08712960a7cc9fb854677765f3ba14a24))
+* **vendor:** add upstream MIT LICENSE to vendored sherpa-rs crates ([#77](https://github.com/anatolykoptev/ox-whisper/issues/77)) ([bed1750](https://github.com/anatolykoptev/ox-whisper/commit/bed17508fbbc0b59d42a0bb5fca823e9c2477bdb))
+
 ## [0.9.2](https://github.com/anatolykoptev/ox-whisper/compare/v0.9.1...v0.9.2) (2026-10-03)
 
 

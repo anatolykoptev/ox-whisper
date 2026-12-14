@@ -1,17 +1,8 @@
 # Build and publish release artifacts when a GitHub release is published.
 # This workflow does NOT create releases.
 #
-# One release creator for the fleet: krolik's release-please-local.timer
-# (~/bin/release-please-local.sh, krolik-host-bin) runs `release-please
-# release-pr` + `github-release` for ox-whisper as the krolik-release-bot GitHub
-# App. This workflow used to run a second release-please job; whichever creator
-# won the race, the other saw the release present and reported
-# release_created=false, which skips every job gated on it (the dozor#338
-# failure). Artifacts now key off the release itself.
-#
-# `release: published` fires for releases made with an App token; only events
-# made with the default GITHUB_TOKEN do not start workflows. The timer never
-# uses that token. Drafts and prereleases are skipped.
+# release-please.yml uses an App token so publication triggers both artifact
+# jobs. Drafts and prereleases are skipped.
 
 name: Release
 
